@@ -1,46 +1,50 @@
 const flatten = require('../utils/flatten')
 
-const vec2 = require('../maths/vec2')
-const vec3 = require('../maths/vec3')
-
 const geom2 = require('../geometries/geom2')
 const geom3 = require('../geometries/geom3')
 const path2 = require('../geometries/path2')
-const poly3 = require('../geometries/poly3')
+
+const { minimumEnclosingCircle2, minimumEnclosingSphere3 } = require('./minimumEnclosingSphere')
 
 const cacheOfBoundingSpheres = new WeakMap()
 
 /*
+ * Collect the unique 2D points of a path2 geometry.
+ */
+const path2Points = (geometry) => path2.toPoints(geometry)
+
+/*
+ * Collect the unique 2D points of a geom2 geometry from its sides.
+ */
+const geom2Points = (geometry) => {
+  const points = []
+  geom2.toSides(geometry).forEach((side) => {
+    points.push(side[0])
+  })
+  return points
+}
+
+/*
+ * Collect the unique 3D vertices of a geom3 geometry from its polygons.
+ */
+const geom3Points = (geometry) => {
+  const points = []
+  geom3.toPolygons(geometry).forEach((polygon) => {
+    polygon.vertices.forEach((vertex) => points.push(vertex))
+  })
+  return points
+}
+
+/*
  * Measure the bounding sphere of the given (path2) geometry.
+ * The sphere is the smallest sphere enclosing every point of the path.
  * @return {[[x, y, z], radius]} the bounding sphere for the geometry
  */
 const measureBoundingSphereOfPath2 = (geometry) => {
   let boundingSphere = cacheOfBoundingSpheres.get(geometry)
   if (boundingSphere !== undefined) return boundingSphere
 
-  const centroid = vec3.create()
-  let radius = 0
-
-  const points = path2.toPoints(geometry)
-
-  if (points.length > 0) {
-    // calculate the centroid of the geometry
-    let numPoints = 0
-    const temp = vec3.create()
-    points.forEach((point) => {
-      vec3.add(centroid, centroid, vec3.fromVec2(temp, point, 0))
-      numPoints++
-    })
-    vec3.scale(centroid, centroid, 1 / numPoints)
-
-    // find the farthest point from the centroid
-    points.forEach((point) => {
-      radius = Math.max(radius, vec2.squaredDistance(centroid, point))
-    })
-    radius = Math.sqrt(radius)
-  }
-
-  boundingSphere = [centroid, radius]
+  boundingSphere = minimumEnclosingCircle2(path2Points(geometry))
   cacheOfBoundingSpheres.set(geometry, boundingSphere)
 
   return boundingSphere
@@ -48,35 +52,14 @@ const measureBoundingSphereOfPath2 = (geometry) => {
 
 /*
  * Measure the bounding sphere of the given (geom2) geometry.
+ * The sphere is the smallest sphere enclosing every vertex of the geometry.
  * @return {[[x, y, z], radius]} the bounding sphere for the geometry
  */
 const measureBoundingSphereOfGeom2 = (geometry) => {
   let boundingSphere = cacheOfBoundingSpheres.get(geometry)
   if (boundingSphere !== undefined) return boundingSphere
 
-  const centroid = vec3.create()
-  let radius = 0
-
-  const sides = geom2.toSides(geometry)
-
-  if (sides.length > 0) {
-    // calculate the centroid of the geometry
-    let numPoints = 0
-    const temp = vec3.create()
-    sides.forEach((side) => {
-      vec3.add(centroid, centroid, vec3.fromVec2(temp, side[0], 0))
-      numPoints++
-    })
-    vec3.scale(centroid, centroid, 1 / numPoints)
-
-    // find the farthest point from the centroid
-    sides.forEach((side) => {
-      radius = Math.max(radius, vec2.squaredDistance(centroid, side[0]))
-    })
-    radius = Math.sqrt(radius)
-  }
-
-  boundingSphere = [centroid, radius]
+  boundingSphere = minimumEnclosingCircle2(geom2Points(geometry))
   cacheOfBoundingSpheres.set(geometry, boundingSphere)
 
   return boundingSphere
@@ -84,48 +67,25 @@ const measureBoundingSphereOfGeom2 = (geometry) => {
 
 /*
  * Measure the bounding sphere of the given (geom3) geometry.
+ * The sphere is the smallest sphere enclosing every vertex of the geometry.
  * @return {[[x, y, z], radius]} the bounding sphere for the geometry
  */
 const measureBoundingSphereOfGeom3 = (geometry) => {
   let boundingSphere = cacheOfBoundingSpheres.get(geometry)
   if (boundingSphere !== undefined) return boundingSphere
 
-  const centroid = vec3.create()
-  let radius = 0
-
-  const polygons = geom3.toPolygons(geometry)
-
-  if (polygons.length > 0) {
-    // calculate the centroid of the geometry
-    let numPoints = 0
-    polygons.forEach((polygon) => {
-      poly3.toPoints(polygon).forEach((point) => {
-        vec3.add(centroid, centroid, point)
-        numPoints++
-      })
-    })
-    vec3.scale(centroid, centroid, 1 / numPoints)
-
-    // find the farthest point from the centroid
-    polygons.forEach((polygon) => {
-      poly3.toPoints(polygon).forEach((point) => {
-        radius = Math.max(radius, vec3.squaredDistance(centroid, point))
-      })
-    })
-    radius = Math.sqrt(radius)
-  }
-
-  boundingSphere = [centroid, radius]
+  boundingSphere = minimumEnclosingSphere3(geom3Points(geometry))
   cacheOfBoundingSpheres.set(geometry, boundingSphere)
 
   return boundingSphere
 }
 
 /**
- * Measure the (approximate) bounding sphere of the given geometries.
+ * Measure the smallest enclosing sphere of the given geometries.
+ * The sphere contains every vertex, and its radius is no larger than necessary.
  * @see https://en.wikipedia.org/wiki/Bounding_sphere
  * @param {...Object} geometries - the geometries to measure
- * @return {Array} the bounding sphere for each geometry, i.e. [centroid, radius]
+ * @return {Array} the bounding sphere for each geometry, i.e. [center, radius]
  * @alias module:modeling/measurements.measureBoundingSphere
  *
  * @example
